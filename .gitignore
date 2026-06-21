@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# venv
+.venv/
+venv/
+env/
+
+# saidas de execucao
+output/
+
+# dados (mantemos so a estrutura, nao as imagens grandes)
+data/samples/**/*.png
+data/samples/**/*.jpg
+data/samples/**/*.jpeg
+data/samples/**/*.bmp
+data/samples/**/*.tif
+data/samples/**/*.tiff
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store

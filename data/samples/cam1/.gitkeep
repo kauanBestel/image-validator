@@ -1,0 +1,3 @@
+# Coloque aqui as imagens reais da camera 1 (topo).
+# Formatos aceitos: png, jpg, jpeg, bmp, tif, tiff.
+# As imagens em si sao ignoradas pelo git (.gitignore); so a pasta e versionada.

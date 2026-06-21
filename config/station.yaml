@@ -1,0 +1,44 @@
+# Configuracao da estacao de inspecao (externalizada e versionada).
+# Tudo que muda entre estacoes/lotes mora aqui, nao no codigo.
+
+station:
+  id: station-01
+
+# Cameras: por enquanto a fonte e "file" (le imagens de uma pasta).
+# Quando o hardware chegar, troque o tipo para "genicam" sem mexer no pipeline.
+cameras:
+  - id: cam1
+    role: top            # topo / telecentrica: contagem + (futuro) metrologia
+    source:
+      type: file
+      path: data/samples/cam1
+    modules:
+      - rod_count
+  # Camera 2 (lateral/obliqua) — descomente quando tiver amostras dela:
+  # - id: cam2
+  #   role: side
+  #   source:
+  #     type: file
+  #     path: data/samples/cam2
+  #   modules:
+  #     - rod_count
+
+# Parametros por inspecao. A decisao OK/NOK depende destes numeros —
+# calibre-os contra o golden set (peca boa conhecida).
+inspections:
+  rod_count:
+    expected_count: 4
+    roi: null            # [x, y, w, h] em px, ou null = frame inteiro
+    threshold:
+      method: otsu       # otsu | fixed
+      fixed_value: 127   # usado so quando method = fixed
+      invert: true       # backlight: hastes escuras -> viram brancas no binario
+    blur_ksize: 5        # suavizacao antes do threshold (impar; 0 desliga)
+    morph_ksize: 3       # abertura morfologica p/ remover ruido (impar; 0 desliga)
+    blob:
+      min_area: 200      # area minima (px^2) p/ contar como haste
+      max_area: 1000000
+
+output:
+  dir: output
+  save_ok: false         # NOK sempre salvo; OK so se true (amostragem)
