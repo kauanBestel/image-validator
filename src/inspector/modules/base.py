@@ -4,6 +4,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
+
 from ..acquisition.base import Frame
 
 
@@ -27,6 +29,9 @@ class ModuleResult:
     expected: Any = None    # ex.: contagem esperada
     reason: str = ""        # preenchido quando passed = False
     annotations: list[Annotation] = field(default_factory=list)
+    # Base opcional para desenhar as anotacoes desta camera (ex.: frame alinhado).
+    # Quando presente, a HMI/log usa esta imagem em vez do frame original.
+    overlay: np.ndarray | None = None
 
 
 class InspectionModule(ABC):

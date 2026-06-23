@@ -1,0 +1,10 @@
+{
+  "reference_image": "haste.png",
+  "rois": [
+    { "id": "haste_1", "x": 190, "y": 92,  "w": 48, "h": 30, "threshold": 0.5 },
+    { "id": "haste_2", "x": 96,  "y": 158, "w": 34, "h": 30, "threshold": 0.5 },
+    { "id": "haste_3", "x": 112, "y": 194, "w": 32, "h": 32, "threshold": 0.5 },
+    { "id": "haste_4", "x": 104, "y": 282, "w": 46, "h": 30, "threshold": 0.5 },
+    { "id": "haste_5", "x": 18,  "y": 476, "w": 56, "h": 46, "threshold": 0.5 }
+  ]
+}

@@ -11,6 +11,8 @@ dependencies = [
     "numpy>=1.24",
     "opencv-python>=4.8",
     "pyyaml>=6.0",
+    "Pillow>=10",
+    "customtkinter>=5.2",
 ]
 
 [project.optional-dependencies]
@@ -18,6 +20,7 @@ dev = ["pytest>=7.4"]
 
 [project.scripts]
 inspector = "inspector.main:main"
+inspector-gui = "inspector.hmi.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

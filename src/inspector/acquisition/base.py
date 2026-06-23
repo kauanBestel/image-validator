@@ -3,7 +3,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Iterator
+from typing import Iterator, Optional
 
 import numpy as np
 
@@ -37,7 +37,18 @@ class FrameSource(ABC):
 
     @abstractmethod
     def frames(self) -> Iterator[Frame]:
-        """Itera os frames disponiveis. Cada frame = um disparo de captura."""
+        """Itera os frames disponiveis. Cada frame = um disparo de captura.
+
+        Modelo batch (CLI): consome a fonte inteira de uma vez.
+        """
+
+    @abstractmethod
+    def capture(self) -> Optional[Frame]:
+        """Captura UM frame sob demanda (modelo event-driven da HMI).
+
+        E o que o botao 'Capturar' aciona. Numa camera real dispara o hardware;
+        numa pasta, devolve a proxima imagem. None se nao houver frame.
+        """
 
     def __enter__(self) -> "FrameSource":
         self.open()

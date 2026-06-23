@@ -6,12 +6,14 @@ from pathlib import Path
 import yaml
 
 from .modules.rod_count import RodCountConfig
+from .modules.rod_presence import RodPresenceConfig
 
 
 @dataclass
 class SourceConfig:
-    type: str
-    path: str | None = None
+    type: str            # "file" | "camera"
+    path: str | None = None   # type=file
+    index: int = 0            # type=camera (indice da webcam)
 
 
 @dataclass
@@ -41,7 +43,11 @@ def load_config(path: str | Path) -> StationConfig:
             CameraConfig(
                 id=c["id"],
                 role=c.get("role", ""),
-                source=SourceConfig(type=src["type"], path=src.get("path")),
+                source=SourceConfig(
+                    type=src["type"],
+                    path=src.get("path"),
+                    index=src.get("index", 0),
+                ),
                 modules=c.get("modules", []),
             )
         )
@@ -55,6 +61,14 @@ def load_config(path: str | Path) -> StationConfig:
         output_dir=output.get("dir", "output"),
         save_ok=output.get("save_ok", False),
     )
+
+
+def build_rod_presence_config(raw: dict) -> RodPresenceConfig:
+    """Converte o dict cru do YAML no dataclass do modulo de presenca."""
+    ref = raw.get("reference_dir")
+    if not ref:
+        raise ValueError("rod_presence requer 'reference_dir' em inspections")
+    return RodPresenceConfig(reference_dir=ref)
 
 
 def build_rod_count_config(raw: dict) -> RodCountConfig:

@@ -5,24 +5,36 @@ import argparse
 import cv2
 
 from .acquisition.base import Frame, FrameSource
+from .acquisition.camera_source import CameraFrameSource
 from .acquisition.file_source import FileFrameSource
-from .config import CameraConfig, StationConfig, build_rod_count_config, load_config
+from .config import (
+    CameraConfig,
+    StationConfig,
+    build_rod_count_config,
+    build_rod_presence_config,
+    load_config,
+)
 from .hmi.display import annotate
 from .io.result_logger import ResultLogger
 from .modules.base import InspectionModule
 from .modules.rod_count import RodCountModule
+from .modules.rod_presence import RodPresenceModule
 from .pipeline.state_machine import Part, StationStateMachine
 
 
 def build_source(cam: CameraConfig) -> FrameSource:
     if cam.source.type == "file":
         return FileFrameSource(cam.id, cam.source.path or "")
+    if cam.source.type == "camera":
+        return CameraFrameSource(cam.id, index=cam.source.index)
     raise ValueError(f"tipo de fonte desconhecido: {cam.source.type!r}")
 
 
 def build_module(name: str, raw_cfg: dict) -> InspectionModule:
     if name == "rod_count":
         return RodCountModule(build_rod_count_config(raw_cfg))
+    if name == "rod_presence":
+        return RodPresenceModule(build_rod_presence_config(raw_cfg))
     raise ValueError(f"modulo desconhecido: {name!r}")
 
 

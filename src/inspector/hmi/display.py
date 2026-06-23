@@ -10,8 +10,17 @@ _FONT = cv2.FONT_HERSHEY_SIMPLEX
 
 
 def annotate(frame: Frame, decision: Decision) -> np.ndarray:
-    """Desenha caixas dos modulos + faixa OK/NOK + motivos sobre o frame."""
-    img = frame.image.copy()
+    """Desenha caixas dos modulos + faixa OK/NOK + motivos sobre o frame.
+
+    Se algum modulo desta camera fornecer um `overlay` (ex.: frame alinhado),
+    ele vira a base do desenho — as anotacoes desse modulo estao nessas coords.
+    """
+    base = frame.image
+    for r in decision.results:
+        if r.camera_id == frame.camera_id and r.overlay is not None:
+            base = r.overlay
+            break
+    img = base.copy()
 
     # Anotacoes dos modulos desta camera.
     for r in decision.results:

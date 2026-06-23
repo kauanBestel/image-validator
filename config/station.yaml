@@ -4,39 +4,52 @@
 station:
   id: station-01
 
-# Cameras: por enquanto a fonte e "file" (le imagens de uma pasta).
-# Quando o hardware chegar, troque o tipo para "genicam" sem mexer no pipeline.
+# Cameras: a fonte pode ser "file" (le imagens de uma pasta) ou "camera" (webcam).
+# Quando o hardware industrial chegar, troque por uma fonte GenICam sem mexer
+# no pipeline.
 cameras:
   - id: cam1
-    role: top            # topo / telecentrica: contagem + (futuro) metrologia
+    role: top            # topo / telecentrica: presenca + (futuro) metrologia
     source:
       type: file
       path: data/samples/cam1
+      # Para usar a webcam, troque por:
+      # type: camera
+      # index: 0
     modules:
-      - rod_count
-  # Camera 2 (lateral/obliqua) — descomente quando tiver amostras dela:
+      - rod_presence
+  # Camera 2 (lateral/obliqua) — descomente quando tiver referencia dela:
   # - id: cam2
   #   role: side
   #   source:
   #     type: file
   #     path: data/samples/cam2
   #   modules:
-  #     - rod_count
+  #     - rod_presence
 
 # Parametros por inspecao. A decisao OK/NOK depende destes numeros —
 # calibre-os contra o golden set (peca boa conhecida).
 inspections:
+  # Presenca de hastes por ROI: alinha o frame a uma imagem golden e compara
+  # densidade de bordas em cada ROI (ausente = poucas bordas). As posicoes e os
+  # thresholds por haste vivem em <reference_dir>/rois.json, editaveis no editor
+  # de ROIs da HMI — nao aqui.
+  rod_presence:
+    reference_dir: data/reference/cam1
+
+  # Alternativa classica por contagem de blobs (backlight com silhueta limpa).
+  # So usada se um modulo "rod_count" for listado em cameras.modules.
   rod_count:
     expected_count: 4
     roi: null            # [x, y, w, h] em px, ou null = frame inteiro
     threshold:
       method: otsu       # otsu | fixed
-      fixed_value: 127   # usado so quando method = fixed
-      invert: true       # backlight: hastes escuras -> viram brancas no binario
-    blur_ksize: 5        # suavizacao antes do threshold (impar; 0 desliga)
-    morph_ksize: 3       # abertura morfologica p/ remover ruido (impar; 0 desliga)
+      fixed_value: 127
+      invert: true       # backlight: hastes escuras -> brancas no binario
+    blur_ksize: 5
+    morph_ksize: 3
     blob:
-      min_area: 200      # area minima (px^2) p/ contar como haste
+      min_area: 200
       max_area: 1000000
 
 output:

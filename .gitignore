@@ -14,6 +14,9 @@ env/
 # saidas de execucao
 output/
 
+.claude/
+docs/
+
 # dados (mantemos so a estrutura, nao as imagens grandes)
 data/samples/**/*.png
 data/samples/**/*.jpg
