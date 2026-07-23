@@ -78,6 +78,10 @@ Resultados (log + imagens anotadas) saem em `output/`.
 
 ### Fluxo na HMI
 
+0. **Modo** (topo da sidebar) — alterna a estacao inteira entre **ROI ·
+   presenca** (sem modelo), **YOLO · 2 cameras** e **YOLO · 1 camera**. Cada
+   modo e um station YAML em `config/`; o ultimo escolhido e lembrado entre
+   sessoes.
 1. **🎯 Configurar ROIs** — abre o editor visual sobre a golden; arraste o mouse
    sobre cada haste, ajuste o threshold, salve (`rois.json`).
 2. **▶ Capturar e inspecionar** — dispara a captura de uma peca e mostra OK/NOK.

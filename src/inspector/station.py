@@ -5,6 +5,7 @@ uma peca por vez (modelo event-driven da HMI). Reusa fonte -> modulos ->
 maquina de estados -> fusao -> log, exatamente como o batch da CLI.
 """
 
+from pathlib import Path
 from typing import Optional
 
 import numpy as np
@@ -23,6 +24,7 @@ class Station:
 
     def __init__(self, cfg: StationConfig):
         # Import tardio para evitar ciclo (main importa station? nao; mas mantem leve)
+        from .config import merged_module_params
         from .main import build_module, build_source
 
         self.cfg = cfg
@@ -31,7 +33,7 @@ class Station:
         for cam in cfg.cameras:
             self.sources[cam.id] = build_source(cam)
             self.modules_by_camera[cam.id] = [
-                build_module(m, cfg.inspections.get(m, {})) for m in cam.modules
+                build_module(m, merged_module_params(cfg, cam, m)) for m in cam.modules
             ]
         self.sm = StationStateMachine(self.modules_by_camera)
         self.logger = ResultLogger(cfg.output_dir, save_ok=cfg.save_ok)
@@ -60,10 +62,11 @@ class Station:
     def reload_modules(self) -> None:
         """Reconstroi os modulos (re-le rois.json) sem mexer nas cameras —
         usado depois que o operador edita as ROIs na HMI."""
+        from .config import merged_module_params
         from .main import build_module
 
         self.modules_by_camera = {
-            cam.id: [build_module(m, self.cfg.inspections.get(m, {})) for m in cam.modules]
+            cam.id: [build_module(m, merged_module_params(self.cfg, cam, m)) for m in cam.modules]
             for cam in self.cfg.cameras
         }
         self.sm = StationStateMachine(self.modules_by_camera)
@@ -79,6 +82,55 @@ class Station:
         if cam and "rod_presence" in cam.modules:
             return self.cfg.inspections.get("rod_presence", {}).get("reference_dir")
         return None
+
+    # ---------- Categorias / troca de peca ----------
+    #
+    # Uma "categoria" e uma pasta com golden + rois.json (uma peca calibrada).
+    # As categorias vivem lado a lado sob o diretorio-base (o pai do
+    # reference_dir atual, ex.: data/reference/). Trocar de categoria e trocar
+    # a peca que a estacao inspeciona — reusa reload_modules() para reler tudo.
+
+    def reference_base_dir(self) -> Optional[Path]:
+        """Pasta que agrupa as categorias (pai do reference_dir de rod_presence)."""
+        ref = self.cfg.inspections.get("rod_presence", {}).get("reference_dir")
+        return Path(ref).parent if ref else None
+
+    def current_category(self) -> Optional[str]:
+        """Nome da categoria (peca) ativa, ou None se a estacao nao usa rod_presence."""
+        ref = self.cfg.inspections.get("rod_presence", {}).get("reference_dir")
+        return Path(ref).name if ref else None
+
+    def list_categories(self) -> list[str]:
+        """Categorias disponiveis: subpastas do diretorio-base (ordem alfabetica)."""
+        base = self.reference_base_dir()
+        if not base or not base.exists():
+            return []
+        return sorted(p.name for p in base.iterdir() if p.is_dir())
+
+    def set_reference_dir(self, path: str | Path) -> None:
+        """Troca a peca ativa para 'path' e recarrega os modulos (rele golden+rois).
+        Nao levanta se a pasta ainda nao tiver rois.json — o modulo fica 'sem
+        referencia' ate o operador configurar as ROIs."""
+        self.cfg.inspections.setdefault("rod_presence", {})["reference_dir"] = str(path)
+        self.reload_modules()
+
+    def select_category(self, name: str) -> None:
+        """Troca para uma categoria existente pelo nome (subpasta do diretorio-base)."""
+        base = self.reference_base_dir()
+        if base is None:
+            raise RuntimeError("estacao sem rod_presence — nao ha categorias")
+        self.set_reference_dir(base / name)
+
+    def create_category(self, name: str) -> Path:
+        """Cria uma nova categoria (pasta vazia sob o diretorio-base) e a ativa.
+        Retorna o caminho criado. O operador ainda precisa configurar as ROIs."""
+        base = self.reference_base_dir()
+        if base is None:
+            raise RuntimeError("estacao sem rod_presence — nao ha categorias")
+        new_dir = base / name.strip()
+        new_dir.mkdir(parents=True, exist_ok=True)
+        self.set_reference_dir(new_dir)
+        return new_dir
 
     # ---------- captura ----------
 

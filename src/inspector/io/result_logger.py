@@ -4,10 +4,10 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-import cv2
 import numpy as np
 
 from ..fusion.decision import Decision
+from .imageio import imwrite
 
 
 class ResultLogger:
@@ -54,6 +54,6 @@ class ResultLogger:
         if (not decision.ok) or self.save_ok:
             for cam_id, img in annotated.items():
                 fname = f"{part_id}_{cam_id}_{result}.png"
-                cv2.imwrite(str(self.images_dir / fname), img)
+                imwrite(self.images_dir / fname, img)
 
         return record

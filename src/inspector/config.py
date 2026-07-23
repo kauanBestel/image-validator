@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
 
 from .modules.rod_count import RodCountConfig
 from .modules.rod_presence import RodPresenceConfig
+from .modules.yolo_count import YoloCountConfig
 
 
 @dataclass
@@ -22,6 +23,9 @@ class CameraConfig:
     role: str
     source: SourceConfig
     modules: list[str]
+    # Overrides de parametros por camera (ex.: expected_count diferente por angulo).
+    # Mesclado sobre inspections[modulo] no build. Ver merged_module_params().
+    module_params: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -39,6 +43,7 @@ def load_config(path: str | Path) -> StationConfig:
     cameras = []
     for c in data.get("cameras", []):
         src = c["source"]
+        module_names, module_params = _parse_modules(c.get("modules", []))
         cameras.append(
             CameraConfig(
                 id=c["id"],
@@ -48,7 +53,8 @@ def load_config(path: str | Path) -> StationConfig:
                     path=src.get("path"),
                     index=src.get("index", 0),
                 ),
-                modules=c.get("modules", []),
+                modules=module_names,
+                module_params=module_params,
             )
         )
 
@@ -63,12 +69,66 @@ def load_config(path: str | Path) -> StationConfig:
     )
 
 
+def _parse_modules(items: list) -> tuple[list[str], dict]:
+    """Aceita cada modulo como string (usa o bloco global) ou como mapa
+    {name, params} para sobrepor parametros so daquela camera.
+
+    Ex.:
+        modules:
+          - rod_presence                 # string
+          - name: yolo_count             # mapa com override
+            params: {expected_count: 8}
+    """
+    names: list[str] = []
+    params: dict[str, dict] = {}
+    for item in items:
+        if isinstance(item, str):
+            names.append(item)
+        elif isinstance(item, dict):
+            name = item.get("name")
+            if not name:
+                raise ValueError(f"item de 'modules' sem 'name': {item!r}")
+            names.append(name)
+            if item.get("params"):
+                params[name] = item["params"]
+        else:
+            raise ValueError(f"item de 'modules' invalido: {item!r}")
+    return names, params
+
+
+def merged_module_params(station: "StationConfig", cam: CameraConfig, name: str) -> dict:
+    """Params efetivos de um modulo numa camera: bloco global + override da camera."""
+    return {**station.inspections.get(name, {}), **cam.module_params.get(name, {})}
+
+
 def build_rod_presence_config(raw: dict) -> RodPresenceConfig:
     """Converte o dict cru do YAML no dataclass do modulo de presenca."""
     ref = raw.get("reference_dir")
     if not ref:
         raise ValueError("rod_presence requer 'reference_dir' em inspections")
     return RodPresenceConfig(reference_dir=ref)
+
+
+def build_yolo_count_config(raw: dict) -> YoloCountConfig:
+    """Converte o dict cru (global + override da camera) no dataclass do modulo YOLO."""
+    model_path = raw.get("model_path")
+    if not model_path:
+        raise ValueError("yolo_count requer 'model_path' (caminho do .onnx) em inspections")
+    if "expected_count" not in raw:
+        raise ValueError(
+            "yolo_count requer 'expected_count' — defina por camera em modules[].params"
+        )
+    return YoloCountConfig(
+        model_path=model_path,
+        expected_count=int(raw["expected_count"]),
+        class_names=list(raw.get("class_names", ["Haste1", "Peca-inteira"])),
+        conf=float(raw.get("conf", 0.25)),
+        iou=float(raw.get("iou", 0.45)),
+        imgsz=int(raw.get("imgsz", 640)),
+        haste_class=raw.get("haste_class", "Haste1"),
+        whole_class=raw.get("whole_class", "Peca-inteira"),
+        require_whole=bool(raw.get("require_whole", True)),
+    )
 
 
 def build_rod_count_config(raw: dict) -> RodCountConfig:

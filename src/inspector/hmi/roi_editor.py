@@ -22,6 +22,7 @@ from ..detection.roi_presence import (
     load_rois,
     save_rois,
 )
+from ..io.imageio import imread
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}
 MAX_W, MAX_H = 900, 680
@@ -159,7 +160,7 @@ class ROIEditor(ctk.CTkToplevel):
         self._refresh()
 
     def _load_image(self, name: str) -> None:
-        img = cv2.imread(str(self.reference_dir / name))
+        img = imread(self.reference_dir / name)
         if img is None:
             messagebox.showerror("Erro", f"Falha ao carregar {name}", parent=self)
             return

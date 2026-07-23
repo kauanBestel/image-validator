@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from inspector.acquisition.base import Frame
-from inspector.detection.roi_presence import ROI, ROIPresenceDetector
+from inspector.detection.roi_presence import ROI, ROIPresenceDetector, load_rois
 from inspector.modules.rod_presence import RodPresenceConfig, RodPresenceModule
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -118,9 +118,12 @@ def test_module_flags_missing_as_nok():
 
 @pytest.mark.skipif(not (REAL_REF / "rois.json").exists(), reason="referencia real ausente")
 def test_real_reference_loads_and_passes_on_golden():
+    # O total esperado vem do proprio rois.json — o operador pode adicionar/
+    # remover ROIs no editor sem quebrar este teste.
+    ref_name, rois = load_rois(REAL_REF)
     module = RodPresenceModule(RodPresenceConfig(reference_dir=str(REAL_REF)))
-    golden = cv2.imread(str(REAL_REF / "haste.png"))
-    frame = Frame(image=golden, camera_id="cam1", source_id="haste.png")
+    golden = cv2.imread(str(REAL_REF / ref_name))
+    frame = Frame(image=golden, camera_id="cam1", source_id=ref_name)
     res = module.inspect(frame)
     assert res.passed
-    assert res.value == "5/5"
+    assert res.value == f"{len(rois)}/{len(rois)}"

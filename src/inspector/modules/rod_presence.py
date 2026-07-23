@@ -31,9 +31,32 @@ class RodPresenceModule(InspectionModule):
     def __init__(self, cfg: RodPresenceConfig):
         self.cfg = cfg
         self.detector = ROIPresenceDetector()
-        self.detector.load(cfg.reference_dir)
+        # Carga tolerante: se a pasta ainda nao tem golden/rois.json (categoria
+        # recem-criada, ou peca sem calibrar), o modulo nao quebra a estacao —
+        # fica "sem referencia" e devolve NOK com motivo claro ate o operador
+        # configurar as ROIs. Permite trocar de peca ao vivo pela HMI.
+        try:
+            self.detector.load(cfg.reference_dir)
+        except Exception as exc:  # noqa: BLE001 — qualquer falha de carga vira "sem referencia"
+            self.load_error = str(exc)
+        else:
+            self.load_error = None
 
     def inspect(self, frame: Frame) -> ModuleResult:
+        if not self.detector.is_ready():
+            return ModuleResult(
+                module=self.name,
+                camera_id=frame.camera_id,
+                passed=False,
+                value="sem referencia",
+                expected="?",
+                reason=(
+                    "peca sem ROIs configuradas — use 'Configurar ROIs' para marcar "
+                    "as hastes sobre a imagem golden"
+                ),
+                overlay=frame.image,
+            )
+
         result = self.detector.detect(frame.image)
         total = len(self.detector.rois)
 

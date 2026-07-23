@@ -3,8 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Iterator, Optional
 
-import cv2
-
+from ..io.imageio import imread
 from .base import Frame, FrameSource
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}
@@ -36,7 +35,7 @@ class FileFrameSource(FrameSource):
 
     def frames(self) -> Iterator[Frame]:
         for p in self._files:
-            img = cv2.imread(str(p), cv2.IMREAD_COLOR)
+            img = imread(p)
             if img is None:
                 continue  # arquivo corrompido / nao-imagem: pula
             yield Frame(image=img, camera_id=self.camera_id, source_id=p.name)
@@ -52,7 +51,7 @@ class FileFrameSource(FrameSource):
         for _ in range(len(self._files)):
             p = self._files[self._cursor % len(self._files)]
             self._cursor += 1
-            img = cv2.imread(str(p), cv2.IMREAD_COLOR)
+            img = imread(p)
             if img is not None:
                 return Frame(image=img, camera_id=self.camera_id, source_id=p.name)
         return None

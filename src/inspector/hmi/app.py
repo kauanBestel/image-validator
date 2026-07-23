@@ -19,10 +19,38 @@ import customtkinter as ctk
 from PIL import Image
 
 from ..config import load_config
+from ..io.imageio import imread
 from ..station import InspectionOutcome, Station
+from .state import HMIState
 
 POLL_MS = 40
-DISPLAY_W = 740
+DISPLAY_W = 740   # largura de exibicao com 1 painel
+PANEL_W = 460     # largura por painel quando ha varias cameras lado a lado
+
+# Modos de inspecao: rotulo na HMI -> station YAML que o implementa. Trocar de
+# modo remonta a estacao inteira (os configs diferem em cameras e modulos), nao
+# so o modulo — por isso e um config por modo, e nao uma flag dentro de um.
+# So aparecem no seletor os modos cujo arquivo existe.
+MODES: dict[str, str] = {
+    "ROI · presenca (sem modelo)": "config/station.rod_presence.yaml",
+    "YOLO · contagem · 2 cameras": "config/station.yaml",
+    "YOLO · contagem · 1 camera": "config/station.yolo_1cam.yaml",
+}
+DEFAULT_MODE_CONFIG = "config/station.rod_presence.yaml"
+
+
+def _mode_label(config_path: str) -> str:
+    """Rotulo do modo para um caminho de config (ou o proprio caminho, se avulso)."""
+    target = Path(config_path)
+    for label, path in MODES.items():
+        if Path(path) == target:
+            return label
+    return target.name
+
+
+def available_modes() -> dict[str, str]:
+    """Modos cujo YAML existe no disco."""
+    return {label: path for label, path in MODES.items() if Path(path).exists()}
 
 # Paleta (modo claro, visual limpo).
 BG_APP = "#eef1f6"        # fundo da janela
@@ -64,11 +92,14 @@ class InspectorHMI(ctk.CTk):
         self.station.open()
         self.active_cam = self.station.camera_ids[0]
 
+        self._state = HMIState()
+        self._restore_reference_dir()
+
         self._queue: queue.Queue = queue.Queue(maxsize=4)
         self._preview_stop = threading.Event()
         self._preview_thread: threading.Thread | None = None
         self._busy = False
-        self._ctk_img: ctk.CTkImage | None = None
+        self._ctk_imgs: dict[str, ctk.CTkImage] = {}   # ref por camera (evita GC)
         self._n_total = self._n_ok = self._n_nok = 0
 
         self._build_fonts()
@@ -77,6 +108,18 @@ class InspectorHMI(ctk.CTk):
         self._update_stats()
         self.after(POLL_MS, self._poll)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    def _restore_reference_dir(self) -> None:
+        """Reabre na ultima peca (categoria) usada, se ainda existir — evita ter
+        de reselecionar a cada sessao. So se a camera ativa usa rod_presence."""
+        if not self.station.reference_dir(self.active_cam):
+            return
+        saved = self._state.get_reference_dir(self.active_cam)
+        if saved and Path(saved).exists():
+            try:
+                self.station.set_reference_dir(saved)
+            except Exception:  # noqa: BLE001 — estado velho nao deve travar a abertura
+                pass
 
     # ---------- Estilo ----------
 
@@ -122,14 +165,57 @@ class InspectorHMI(ctk.CTk):
         side.grid(row=1, column=0, sticky="ns", padx=(16, 8), pady=16)
         side.grid_propagate(False)
 
-        cam = next(c for c in self.station.cfg.cameras if c.id == self.active_cam)
-        src = "webcam" if cam.source.type == "camera" else "arquivo"
-        self._section(side, "Camera")
-        ctk.CTkLabel(side, text=f"{self.active_cam}  ·  {src}", font=self.f_body, text_color=INK).pack(
-            anchor="w", padx=20
-        )
-        self.roi_status = ctk.CTkLabel(side, text="ROIs: —", font=self.f_body, text_color=SUBTLE)
-        self.roi_status.pack(anchor="w", padx=20, pady=(4, 0))
+        # Modo de inspecao — troca a estacao inteira (ROI <-> YOLO) em runtime.
+        # Escondido se so ha um modo disponivel (nada a escolher).
+        modes = available_modes()
+        if len(modes) > 1:
+            self._section(side, "Modo")
+            self.mode_var = ctk.StringVar(value=_mode_label(self.config_path))
+            ctk.CTkOptionMenu(
+                side, variable=self.mode_var, values=list(modes),
+                command=self._on_mode_selected, height=40, font=self.f_body,
+                corner_radius=8, fg_color=SECONDARY, button_color=LINE,
+                button_hover_color=SECONDARY_HOVER, text_color=INK,
+                dropdown_fg_color=CARD, dropdown_text_color=INK,
+                dropdown_hover_color=SECONDARY,
+            ).pack(fill="x", padx=20, pady=(0, 2))
+
+        self._section(side, "Cameras")
+        for c in self.station.cfg.cameras:
+            src = "webcam" if c.source.type == "camera" else "arquivo"
+            role = f" · {c.role}" if c.role else ""
+            ctk.CTkLabel(
+                side, text=f"{c.id}{role}  ·  {src}", font=self.f_body, text_color=INK
+            ).pack(anchor="w", padx=20)
+        self.roi_status = ctk.CTkLabel(side, text="—", font=self.f_body, text_color=SUBTLE)
+        self.roi_status.pack(anchor="w", padx=20, pady=(6, 0))
+
+        # Peca / categoria — troca a peca inspecionada em tempo de execucao.
+        # So aparece quando a camera ativa usa rod_presence (tem golden+rois).
+        if self.station.reference_dir(self.active_cam):
+            self._section(side, "Peca")
+            self.category_var = ctk.StringVar(value=self.station.current_category() or "—")
+            self.category_menu = ctk.CTkOptionMenu(
+                side, variable=self.category_var, values=self._category_values(),
+                command=self._on_category_selected, height=40, font=self.f_body,
+                corner_radius=8, fg_color=SECONDARY, button_color=LINE,
+                button_hover_color=SECONDARY_HOVER, text_color=INK,
+                dropdown_fg_color=CARD, dropdown_text_color=INK,
+                dropdown_hover_color=SECONDARY,
+            )
+            self.category_menu.pack(fill="x", padx=20, pady=(0, 6))
+            cat_row = ctk.CTkFrame(side, fg_color="transparent")
+            cat_row.pack(fill="x", padx=20, pady=(0, 2))
+            ctk.CTkButton(
+                cat_row, text="➕  Nova", command=self._new_category, height=36,
+                font=self.f_body, corner_radius=8, fg_color=SECONDARY,
+                hover_color=SECONDARY_HOVER, text_color=INK,
+            ).pack(side="left", expand=True, fill="x", padx=(0, 4))
+            ctk.CTkButton(
+                cat_row, text="📁  Pasta...", command=self._browse_category, height=36,
+                font=self.f_body, corner_radius=8, fg_color=SECONDARY,
+                hover_color=SECONDARY_HOVER, text_color=INK,
+            ).pack(side="left", expand=True, fill="x", padx=(4, 0))
 
         self._section(side, "Acoes")
         self.capture_btn = ctk.CTkButton(
@@ -167,14 +253,26 @@ class InspectorHMI(ctk.CTk):
         )
         self.verdict.grid(row=0, column=0, sticky="ew", padx=18, pady=(18, 10))
 
-        canvas = ctk.CTkFrame(main, fg_color=BG_APP, corner_radius=12)
+        # Um painel por camera (angulos lado a lado). Ambos ficam sempre visiveis.
+        canvas = ctk.CTkFrame(main, fg_color="transparent")
         canvas.grid(row=1, column=0, sticky="nsew", padx=18, pady=4)
-        canvas.grid_propagate(True)
-        self.image_label = ctk.CTkLabel(
-            canvas, text="Aperte  ▶ Capturar e inspecionar  para inspecionar uma peca",
-            font=self.f_body, text_color=SUBTLE,
-        )
-        self.image_label.place(relx=0.5, rely=0.5, anchor="center")
+        canvas.grid_rowconfigure(0, weight=1)
+        self.image_labels: dict[str, ctk.CTkLabel] = {}
+        for col, cam_id in enumerate(self.station.camera_ids):
+            canvas.grid_columnconfigure(col, weight=1)
+            panel = ctk.CTkFrame(canvas, fg_color=BG_APP, corner_radius=12)
+            panel.grid(row=0, column=col, sticky="nsew", padx=(0 if col == 0 else 8, 0))
+            cam = next(c for c in self.station.cfg.cameras if c.id == cam_id)
+            title = cam_id + (f"  ·  {cam.role}" if cam.role else "")
+            ctk.CTkLabel(panel, text=title, font=self.f_section, text_color=SUBTLE).pack(
+                anchor="w", padx=12, pady=(10, 0)
+            )
+            lbl = ctk.CTkLabel(
+                panel, text="Aperte  ▶ Capturar e inspecionar",
+                font=self.f_body, text_color=SUBTLE,
+            )
+            lbl.pack(expand=True, fill="both", padx=12, pady=12)
+            self.image_labels[cam_id] = lbl
 
         self.reason = ctk.CTkLabel(
             main, text="", font=self.f_body, text_color=NOK_C, wraplength=820, justify="left"
@@ -187,21 +285,190 @@ class InspectorHMI(ctk.CTk):
         bg, fg = VERDICT.get(state, VERDICT["ready"])
         self.verdict.configure(text=text, fg_color=bg, text_color=fg)
 
+    def _yolo_modules(self) -> list:
+        """Todas as instancias de YoloCountModule montadas na estacao."""
+        return [
+            m
+            for mods in self.station.modules_by_camera.values()
+            for m in mods
+            if getattr(m, "name", "") == "yolo_count"
+        ]
+
     def _refresh_roi_status(self) -> None:
+        """Atualiza a linha de status da sidebar. Mostra estado das ROIs quando a
+        camera usa rod_presence; senao, o estado do modelo YOLO."""
+        ref = self.station.reference_dir(self.active_cam)
+        if ref:
+            from ..detection.roi_presence import has_config, load_rois
+
+            if has_config(ref):
+                try:
+                    _, rois = load_rois(ref)
+                    self.roi_status.configure(text=f"● ROIs: {len(rois)} configuradas", text_color=OK_C)
+                except Exception:
+                    self.roi_status.configure(text="● rois.json invalido", text_color=NOK_C)
+            else:
+                self.roi_status.configure(text="● ROIs nao configuradas", text_color="#d97706")
+            return
+
+        # Sem reference_dir: estacao YOLO (ou sem modulo de referencia).
+        yolo = self._yolo_modules()
+        if not yolo:
+            self.roi_status.configure(text="● pronto", text_color=SUBTLE)
+        elif all(m.detector.is_ready() for m in yolo):
+            self.roi_status.configure(text="● modelo YOLO carregado", text_color=OK_C)
+        else:
+            self.roi_status.configure(
+                text="● modelo indisponivel — ver docs/treino_yolo.md", text_color="#d97706"
+            )
+
+    # ---------- Modo (ROI <-> YOLO) ----------
+
+    def _on_mode_selected(self, label: str) -> None:
+        path = MODES.get(label)
+        if not path or Path(path) == Path(self.config_path):
+            return
+        self._switch_mode(path, label)
+
+    def _switch_mode(self, path: str, label: str) -> None:
+        """Remonta a estacao a partir de outro station YAML e reconstroi a UI.
+
+        A estacao atual e fechada ANTES de abrir a nova: os dois modos podem
+        usar a mesma webcam, que nao abre duas vezes. Se o YAML novo estiver
+        quebrado, reabre o modo anterior (rollback) em vez de ficar sem estacao.
+        """
+        if self._busy:
+            messagebox.showinfo("Ocupado", "Aguarde a inspecao em andamento terminar.")
+            self.mode_var.set(_mode_label(self.config_path))
+            return
+
+        self._stop_preview()
+        if self._preview_thread and self._preview_thread.is_alive():
+            self._preview_thread.join(timeout=1)
+        self._drain_queue()
+        self.station.close()
+
+        try:
+            new_station = Station(load_config(path))
+            new_station.open()
+        except Exception as exc:  # noqa: BLE001 — config quebrado nao derruba a HMI
+            try:
+                self.station.open()  # rollback: volta ao modo anterior
+            except Exception:  # noqa: BLE001 — sem estacao so resta avisar
+                pass
+            messagebox.showerror("Erro", f"Falha ao carregar o modo '{label}':\n{exc}")
+            self.mode_var.set(_mode_label(self.config_path))
+            return
+
+        self.station = new_station
+        self.config_path = path
+        self._state.set_config_path(path)
+        self.active_cam = self.station.camera_ids[0]
+        self._restore_reference_dir()
+
+        self._rebuild_ui()
+        self._set_verdict("ready", "PRONTO")
+        self.reason.configure(text="")
+
+    def _drain_queue(self) -> None:
+        """Descarta itens da estacao anterior (frames de cameras que vao sumir)."""
+        try:
+            while True:
+                self._queue.get_nowait()
+        except queue.Empty:
+            pass
+
+    def _rebuild_ui(self) -> None:
+        """Reconstroi a janela para o config atual.
+
+        Necessario porque a UI depende do config: os modos tem numero de cameras
+        diferente (1 painel vs 2) e a secao 'Peca' so existe no modo ROI.
+        As fontes sobrevivem (nao sao widgets); _poll segue agendado na janela.
+        """
+        for w in self.winfo_children():
+            w.destroy()
+        self._ctk_imgs.clear()
+        self._build_ui()
+        self._refresh_roi_status()
+        self._update_stats()
+
+    # ---------- Peca / categoria ----------
+
+    def _category_values(self) -> list[str]:
+        cats = self.station.list_categories()
+        return cats or ["—"]
+
+    def _reload_categories(self) -> None:
+        """Repopula o dropdown e reflete a categoria ativa."""
+        self.category_menu.configure(values=self._category_values())
+        self.category_var.set(self.station.current_category() or "—")
+
+    def _on_category_selected(self, name: str) -> None:
+        # Ignora placeholder e re-selecao da mesma peca (evita reload redundante).
+        if name in ("—", self.station.current_category()):
+            return
+        try:
+            self.station.select_category(name)
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror("Erro", f"Falha ao trocar de peca: {exc}")
+            self._reload_categories()
+            return
+        self._after_category_change()
+
+    def _new_category(self) -> None:
+        dlg = ctk.CTkInputDialog(text="Nome da nova peca/categoria:", title="Nova categoria")
+        name = dlg.get_input()
+        if not name or not name.strip():
+            return
+        try:
+            self.station.create_category(name.strip())
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror("Erro", f"Falha ao criar categoria: {exc}")
+            return
+        self._reload_categories()
+        self._after_category_change()
+        messagebox.showinfo(
+            "Nova categoria",
+            "Categoria criada. Use '🎯 Configurar ROIs' para marcar as hastes "
+            "sobre a imagem golden desta peca.",
+        )
+
+    def _browse_category(self) -> None:
+        base = self.station.reference_base_dir()
+        path = filedialog.askdirectory(
+            title="Selecione a pasta da peca (golden + rois.json)",
+            initialdir=str(base) if base else ".",
+        )
+        if not path:
+            return
+        try:
+            self.station.set_reference_dir(path)
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror("Erro", f"Falha ao trocar de peca: {exc}")
+            return
+        self._reload_categories()
+        self._after_category_change()
+
+    def _after_category_change(self) -> None:
+        """Efeitos colaterais comuns a toda troca de peca: para preview, persiste
+        a escolha, atualiza status e reseta o veredito."""
+        self._stop_preview()
+        ref = self.station.reference_dir(self.active_cam)
+        if ref:
+            self._state.set_reference_dir(self.active_cam, ref)
+        self.category_var.set(self.station.current_category() or "—")
+        self._refresh_roi_status()
+        self._set_verdict("ready", "PRONTO")
+        self.reason.configure(text="")
+
+    def _reference_ready(self) -> bool:
+        """True se a peca ativa esta pronta para inspecionar (ou nao usa rod_presence)."""
         ref = self.station.reference_dir(self.active_cam)
         if not ref:
-            self.roi_status.configure(text="● camera sem rod_presence", text_color=SUBTLE)
-            return
-        from ..detection.roi_presence import has_config, load_rois
+            return True
+        from ..detection.roi_presence import has_config
 
-        if has_config(ref):
-            try:
-                _, rois = load_rois(ref)
-                self.roi_status.configure(text=f"● ROIs: {len(rois)} configuradas", text_color=OK_C)
-            except Exception:
-                self.roi_status.configure(text="● rois.json invalido", text_color=NOK_C)
-        else:
-            self.roi_status.configure(text="● ROIs nao configuradas", text_color="#d97706")
+        return has_config(ref)
 
     def _update_stats(self) -> None:
         self.stats.configure(
@@ -220,6 +487,13 @@ class InspectorHMI(ctk.CTk):
 
     def _trigger_capture(self) -> None:
         if self._busy:
+            return
+        if not self._reference_ready():
+            messagebox.showwarning(
+                "Sem ROIs",
+                "Esta peca ainda nao tem ROIs configuradas.\n"
+                "Use '🎯 Configurar ROIs' primeiro.",
+            )
             return
         self._stop_preview()
         self._set_busy(True)
@@ -242,7 +516,7 @@ class InspectorHMI(ctk.CTk):
         )
         if not path:
             return
-        img = cv2.imread(path)
+        img = imread(path)
         if img is None:
             messagebox.showerror("Erro", "Falha ao decodificar a imagem.")
             return
@@ -273,15 +547,22 @@ class InspectorHMI(ctk.CTk):
         self._preview_thread.start()
 
     def _preview_loop(self) -> None:
-        src = self.station.sources[self.active_cam]
         while not self._preview_stop.is_set():
-            frame = src.capture()
-            if frame is None:
+            got = False
+            for cam_id, src in self.station.sources.items():
+                frame = src.capture()
+                if frame is None:
+                    continue
+                got = True
+                try:
+                    self._queue.put_nowait(("preview", (cam_id, frame.image)))
+                except queue.Full:
+                    pass
+            if not got:
                 break
-            try:
-                self._queue.put_nowait(("preview", frame.image))
-            except queue.Full:
-                pass
+            # Fontes 'file' respondem na hora; sem esta pausa o loop vira
+            # busy-wait de CPU. wait() tambem acorda imediatamente no stop.
+            self._preview_stop.wait(0.03)
 
     def _stop_preview(self) -> None:
         self._preview_stop.set()
@@ -313,7 +594,8 @@ class InspectorHMI(ctk.CTk):
             while True:
                 kind, payload = self._queue.get_nowait()
                 if kind == "preview":
-                    self._show_image(payload)
+                    cam_id, img = payload
+                    self._show_image(img, cam_id)
                 elif kind == "outcome":
                     self._render_outcome(payload)
                     self._set_busy(False)
@@ -330,27 +612,31 @@ class InspectorHMI(ctk.CTk):
             self._set_verdict("none", "SEM FRAME")
             self.reason.configure(text="Nenhum frame capturado (fonte vazia ou camera offline).")
             return
-        img = outcome.annotated.get(self.active_cam)
-        if img is not None:
-            self._show_image(img)
+        for cam_id, img in outcome.annotated.items():
+            self._show_image(img, cam_id)
         self._n_total += 1
         if outcome.ok:
             self._n_ok += 1
-            self._set_verdict("ok", "✓  PECA OK")
+            self._set_verdict("ok", "PECA OK")
             self.reason.configure(text="")
         else:
             self._n_nok += 1
-            self._set_verdict("nok", "✗  PECA NOK")
+            self._set_verdict("nok", "PECA COM ANOMALIA")
             self.reason.configure(text="\n".join(outcome.decision.reasons))
         self._update_stats()
 
-    def _show_image(self, bgr) -> None:
+    def _show_image(self, bgr, cam_id: str) -> None:
+        label = self.image_labels.get(cam_id)
+        if label is None:
+            return
+        # 1 camera usa o painel largo; varias dividem o espaco.
+        target_w = DISPLAY_W if len(self.image_labels) == 1 else PANEL_W
         h, w = bgr.shape[:2]
-        scale = DISPLAY_W / w
-        disp = cv2.resize(bgr, (DISPLAY_W, int(h * scale)))
+        disp = cv2.resize(bgr, (target_w, int(h * target_w / w)))
         pil = Image.fromarray(cv2.cvtColor(disp, cv2.COLOR_BGR2RGB))
-        self._ctk_img = ctk.CTkImage(light_image=pil, dark_image=pil, size=(disp.shape[1], disp.shape[0]))
-        self.image_label.configure(image=self._ctk_img, text="")
+        img = ctk.CTkImage(light_image=pil, dark_image=pil, size=(disp.shape[1], disp.shape[0]))
+        self._ctk_imgs[cam_id] = img
+        label.configure(image=img, text="")
 
     # ---------- Fechamento ----------
 
@@ -362,11 +648,30 @@ class InspectorHMI(ctk.CTk):
         self.destroy()
 
 
+def resolve_config(explicit: str | None, state: HMIState | None = None) -> str:
+    """Decide qual station YAML abrir: -c > ultimo modo usado > padrao (ROI).
+
+    O padrao e o modo ROI: ele funciona sem modelo treinado, enquanto o YOLO
+    depende de um .onnx que pode nao existir ainda (ver docs/treino_yolo.md).
+    """
+    if explicit:
+        return explicit
+    saved = (state or HMIState()).get_config_path()
+    if saved and Path(saved).exists():
+        return saved
+    if Path(DEFAULT_MODE_CONFIG).exists():
+        return DEFAULT_MODE_CONFIG
+    return "config/station.yaml"
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="HMI da estacao de inspecao de hastes.")
-    parser.add_argument("-c", "--config", default="config/station.yaml", help="caminho do YAML")
+    parser.add_argument(
+        "-c", "--config", default=None,
+        help="caminho do YAML (padrao: ultimo modo usado, ou o modo ROI)",
+    )
     args = parser.parse_args(argv)
-    app = InspectorHMI(args.config)
+    app = InspectorHMI(resolve_config(args.config))
     app.mainloop()
 
 

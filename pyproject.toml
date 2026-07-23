@@ -17,6 +17,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=7.4"]
+# Inferencia YOLOv8 via ONNX Runtime — NAO puxa torch. O treino acontece na
+# nuvem (Roboflow/Colab); aqui so rodamos o .onnx. Instale com: pip install -e .[yolo]
+yolo = ["onnxruntime>=1.16"]
 
 [project.scripts]
 inspector = "inspector.main:main"

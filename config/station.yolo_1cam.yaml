@@ -1,0 +1,36 @@
+# Configuracao da estacao — YOLO com UMA camera (variante de station.yaml).
+#
+# Mesmo validador do Estagio 1 (contagem de hastes + peca inteira via ONNX),
+# mas com um unico angulo — util enquanto a segunda camera nao esta montada.
+# Alterne entre 1 e 2 cameras pelo seletor "Modo" da HMI.
+
+station:
+  id: station-01
+
+cameras:
+  - id: cam1
+    role: top          # angulo unico (ex.: topo)
+    source:
+      type: file
+      path: data/samples/cam1
+      # Para usar a webcam, troque por:
+      # type: camera
+      # index: 0
+    modules:
+      - name: yolo_count
+        params:
+          expected_count: 13   # TODO: ajuste ao numero real de hastes neste angulo
+
+# Parametros compartilhados do modulo YOLO (identicos ao station.yaml).
+inspections:
+  yolo_count:
+    model_path: models/yolo/peca-valid.onnx
+    class_names: [Haste1, Peca-inteira]
+    conf: 0.25         # confianca minima por deteccao
+    iou: 0.45          # IoU do NMS
+    imgsz: 640         # tamanho de entrada do modelo
+    require_whole: true  # exige 1 'Peca-inteira' para OK
+
+output:
+  dir: output
+  save_ok: false       # NOK sempre salvo; OK so se true

@@ -1,57 +1,56 @@
-# Configuracao da estacao de inspecao (externalizada e versionada).
-# Tudo que muda entre estacoes/lotes mora aqui, nao no codigo.
+# Configuracao da estacao — ESTAGIO 1: validador de hastes com YOLOv8 (2 cameras).
+#
+# Conta hastes ('Haste1') e confere a peca inteira ('Peca-inteira') em cada
+# angulo. A inferencia roda via ONNX Runtime (sem torch): o modelo e treinado
+# na nuvem (Roboflow/Colab) e exportado para .onnx — ver docs/treino_yolo.md.
+#
+# O exemplo classico anterior (rod_presence por golden+ROI) foi preservado em
+# config/station.rod_presence.yaml. A variante com uma unica camera esta em
+# config/station.yolo_1cam.yaml — a HMI alterna entre elas pelo seletor "Modo".
 
 station:
   id: station-01
 
-# Cameras: a fonte pode ser "file" (le imagens de uma pasta) ou "camera" (webcam).
-# Quando o hardware industrial chegar, troque por uma fonte GenICam sem mexer
-# no pipeline.
+# Duas cameras = dois angulos da mesma peca. Ambos aparecem na HMI.
+# As fontes 'file' abaixo servem para testar offline (sem hardware). Para as
+# webcams reais, troque cada source por:
+#     type: camera
+#     index: 0        # (e index: 1 na segunda camera)
 cameras:
   - id: cam1
-    role: top            # topo / telecentrica: presenca + (futuro) metrologia
+    role: top          # angulo 1 (ex.: topo)
     source:
       type: file
       path: data/samples/cam1
-      # Para usar a webcam, troque por:
-      # type: camera
-      # index: 0
     modules:
-      - rod_presence
-  # Camera 2 (lateral/obliqua) — descomente quando tiver referencia dela:
-  # - id: cam2
-  #   role: side
-  #   source:
-  #     type: file
-  #     path: data/samples/cam2
-  #   modules:
-  #     - rod_presence
+      # expected_count e POR CAMERA (cada angulo enxerga um numero de hastes).
+      # TODO: ajuste ao numero real de hastes visiveis neste angulo.
+      - name: yolo_count
+        params:
+          expected_count: 13
+  - id: cam2
+    role: side         # angulo 2 (ex.: lateral)
+    source:
+      type: file
+      path: data/samples/cam2
+    modules:
+      - name: yolo_count
+        params:
+          expected_count: 13   # TODO: ajuste ao numero real deste angulo
 
-# Parametros por inspecao. A decisao OK/NOK depende destes numeros —
-# calibre-os contra o golden set (peca boa conhecida).
+# Parametros compartilhados do modulo YOLO (o que nao muda entre cameras).
 inspections:
-  # Presenca de hastes por ROI: alinha o frame a uma imagem golden e compara
-  # densidade de bordas em cada ROI (ausente = poucas bordas). As posicoes e os
-  # thresholds por haste vivem em <reference_dir>/rois.json, editaveis no editor
-  # de ROIs da HMI — nao aqui.
-  rod_presence:
-    reference_dir: data/reference/cam1
-
-  # Alternativa classica por contagem de blobs (backlight com silhueta limpa).
-  # So usada se um modulo "rod_count" for listado em cameras.modules.
-  rod_count:
-    expected_count: 4
-    roi: null            # [x, y, w, h] em px, ou null = frame inteiro
-    threshold:
-      method: otsu       # otsu | fixed
-      fixed_value: 127
-      invert: true       # backlight: hastes escuras -> brancas no binario
-    blur_ksize: 5
-    morph_ksize: 3
-    blob:
-      min_area: 200
-      max_area: 1000000
+  yolo_count:
+    # Caminho do modelo exportado. Enquanto o .onnx nao existir, o modulo
+    # degrada gracioso (NOK "modelo indisponivel") — a HMI ainda abre e mostra
+    # os 2 paineis. Coloque o arquivo treinado aqui:
+    model_path: models/yolo/peca-valid.onnx
+    class_names: [Haste1, Peca-inteira]
+    conf: 0.25         # confianca minima por deteccao
+    iou: 0.45          # IoU do NMS
+    imgsz: 640         # tamanho de entrada do modelo
+    require_whole: true  # exige 1 'Peca-inteira' para OK
 
 output:
   dir: output
-  save_ok: false         # NOK sempre salvo; OK so se true (amostragem)
+  save_ok: false       # NOK sempre salvo; OK so se true

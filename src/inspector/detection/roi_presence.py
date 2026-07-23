@@ -22,6 +22,8 @@ from typing import Optional
 import cv2
 import numpy as np
 
+from ..io.imageio import imread
+
 CONFIG_FILENAME = "rois.json"
 DEFAULT_THRESHOLD = 0.5
 
@@ -150,7 +152,7 @@ class ROIPresenceDetector:
             raise ValueError("nenhuma ROI definida no rois.json")
 
         img_path = ref_dir / ref_name
-        img = cv2.imread(str(img_path))
+        img = imread(img_path)
         if img is None:
             raise FileNotFoundError(f"golden nao encontrada/decodificavel: {img_path}")
 

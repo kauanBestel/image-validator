@@ -12,13 +12,16 @@ from .config import (
     StationConfig,
     build_rod_count_config,
     build_rod_presence_config,
+    build_yolo_count_config,
     load_config,
+    merged_module_params,
 )
 from .hmi.display import annotate
 from .io.result_logger import ResultLogger
 from .modules.base import InspectionModule
 from .modules.rod_count import RodCountModule
 from .modules.rod_presence import RodPresenceModule
+from .modules.yolo_count import YoloCountModule
 from .pipeline.state_machine import Part, StationStateMachine
 
 
@@ -35,6 +38,8 @@ def build_module(name: str, raw_cfg: dict) -> InspectionModule:
         return RodCountModule(build_rod_count_config(raw_cfg))
     if name == "rod_presence":
         return RodPresenceModule(build_rod_presence_config(raw_cfg))
+    if name == "yolo_count":
+        return YoloCountModule(build_yolo_count_config(raw_cfg))
     raise ValueError(f"modulo desconhecido: {name!r}")
 
 
@@ -44,7 +49,7 @@ def run(cfg: StationConfig, show: bool = False) -> dict:
     for cam in cfg.cameras:
         sources[cam.id] = build_source(cam)
         modules_by_camera[cam.id] = [
-            build_module(m, cfg.inspections.get(m, {})) for m in cam.modules
+            build_module(m, merged_module_params(cfg, cam, m)) for m in cam.modules
         ]
 
     sm = StationStateMachine(modules_by_camera)

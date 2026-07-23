@@ -14,8 +14,13 @@ env/
 # saidas de execucao
 output/
 
+# estado local da HMI (preferencias do operador, nao versionado)
+config/hmi_state.json
+
 .claude/
-docs/
+
+# MVP antigo (repo proprio + venv de ~170 MB) — o miolo util ja foi extraido para src/
+Valid_Test/
 
 # dados (mantemos so a estrutura, nao as imagens grandes)
 data/samples/**/*.png
@@ -24,6 +29,15 @@ data/samples/**/*.jpeg
 data/samples/**/*.bmp
 data/samples/**/*.tif
 data/samples/**/*.tiff
+
+# datasets de treino (Roboflow etc.) — grandes, ficam fora do versionamento
+data/datasets/
+
+# modelos treinados (weights ONNX) e saidas de treino — binarios grandes
+models/**
+!models/**/
+!models/**/.gitkeep
+runs/
 
 # IDE / OS
 .vscode/
