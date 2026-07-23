@@ -82,7 +82,7 @@ def test_aligns_under_pose_change():
 # ---------- Modulo (integracao com o contrato InspectionModule) ----------
 
 
-def test_module_returns_overlay_and_value():
+def test_module_annotates_on_original_frame():
     img, rois = _textured_reference()
     det = ROIPresenceDetector()
     det.load_arrays(img, rois)
@@ -95,8 +95,39 @@ def test_module_returns_overlay_and_value():
     res = module.inspect(frame)
     assert res.passed
     assert res.value == "4/4"
-    assert res.overlay is not None
+    # As ROIs vem como quads em coords do frame original; sem overlay warpado.
+    assert res.overlay is None
     assert len(res.annotations) == 4
+    assert all(a.quad is not None for a in res.annotations)
+
+
+def test_hmi_mostra_o_frame_original_e_nao_o_warpado():
+    """Regressao: a imagem exibida/logada deve ser o frame cru da camera.
+
+    Antes, o overlay era o frame alinhado (warpPerspective no tamanho da
+    referencia) — com a pose diferente da golden, apareciam bordas pretas e a
+    imagem 'distorcia' a cada captura.
+    """
+    from inspector.fusion.decision import fuse
+    from inspector.hmi.display import annotate
+
+    img, rois = _textured_reference()
+    det = ROIPresenceDetector()
+    det.load_arrays(img, rois)
+    module = RodPresenceModule.__new__(RodPresenceModule)
+    module.cfg = RodPresenceConfig(reference_dir="<memoria>")
+    module.detector = det
+
+    # Frame maior que a referencia (moldura branca) simulando outra camera/pose.
+    bigger = cv2.copyMakeBorder(
+        _warp(img), 20, 20, 30, 30, cv2.BORDER_CONSTANT, value=(255, 255, 255)
+    )
+    frame = Frame(image=bigger, camera_id="cam1", source_id="t.png")
+    res = module.inspect(frame)
+    assert res.passed  # alinhou mesmo com pose/tamanho diferentes
+
+    out = annotate(frame, fuse([res]))
+    assert out.shape == bigger.shape  # exibe o frame original, nao o warpado
 
 
 def test_module_flags_missing_as_nok():

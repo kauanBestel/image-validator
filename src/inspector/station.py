@@ -11,7 +11,7 @@ from typing import Optional
 import numpy as np
 
 from .acquisition.base import Frame, FrameSource
-from .config import StationConfig
+from .config import SourceConfig, StationConfig
 from .fusion.decision import Decision
 from .hmi.display import annotate
 from .io.result_logger import ResultLogger
@@ -131,6 +131,33 @@ class Station:
         new_dir.mkdir(parents=True, exist_ok=True)
         self.set_reference_dir(new_dir)
         return new_dir
+
+    # ---------- Fontes / troca de camera ----------
+
+    def set_camera_source(self, camera_id: str, src_type: str, index: int = 0) -> None:
+        """Troca a fonte de uma camera em runtime (ex.: webcam 0 -> 1, ou pasta
+        de imagens -> webcam), sem tocar no YAML versionado. Fecha a fonte atual
+        e abre a nova; se a nova falhar, reabre a anterior (rollback) e relanca
+        o erro para o chamador avisar o operador."""
+        from .main import build_source
+
+        cam = next((c for c in self.cfg.cameras if c.id == camera_id), None)
+        if cam is None:
+            raise ValueError(f"camera desconhecida: {camera_id!r}")
+
+        old_cfg = cam.source
+        self.sources[camera_id].close()
+        cam.source = SourceConfig(type=src_type, path=old_cfg.path, index=index)
+        try:
+            src = build_source(cam)
+            src.open()
+        except Exception:
+            cam.source = old_cfg
+            src = build_source(cam)
+            src.open()
+            self.sources[camera_id] = src
+            raise
+        self.sources[camera_id] = src
 
     # ---------- captura ----------
 

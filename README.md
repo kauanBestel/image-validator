@@ -87,6 +87,9 @@ Resultados (log + imagens anotadas) saem em `output/`.
 2. **▶ Capturar e inspecionar** — dispara a captura de uma peca e mostra OK/NOK.
 3. **🖼 Testar com imagem...** — roda o detector sobre uma foto do disco.
 4. **📷 Preview** — visualiza a camera ao vivo para enquadrar a peca.
+5. **📸 Salvar frame do preview** — grava o frame atual do preview na pasta da
+   peca ativa (vira a golden: em seguida a HMI oferece abrir o editor de ROIs).
+   Nos modos YOLO, pergunta onde salvar — bom para coletar imagens de treino.
 
 ### Sem foto de defeito? Gere uma sintetica
 
@@ -104,7 +107,10 @@ Apaga a ROI `haste_3` da golden e salva uma imagem de defeito — carregue em
 3. Abra `inspector-gui` → **Configurar ROIs** → marque uma ROI por haste → salve.
 4. Capture/teste pecas. Calibre o threshold por ROI no editor contra pecas reais.
 
-Para usar a webcam em vez de pasta, no YAML troque a `source` da camera para
+Para usar a webcam em vez de pasta, selecione-a no dropdown da secao
+**Cameras** da HMI (**🔄 Atualizar cameras** procura as conectadas; a escolha
+vale so para a sessao da HMI e e lembrada entre aberturas, sem tocar no YAML).
+Para fixar em definitivo, troque a `source` da camera no YAML para
 `type: camera` e `index: 0`.
 
 ## Proximos passos (ver roadmap na arquitetura)

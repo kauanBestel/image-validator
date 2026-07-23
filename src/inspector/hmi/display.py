@@ -27,10 +27,16 @@ def annotate(frame: Frame, decision: Decision) -> np.ndarray:
         if r.camera_id != frame.camera_id:
             continue
         for a in r.annotations:
-            x, y, w, h = a.box
-            cv2.rectangle(img, (x, y), (x + w, y + h), a.color, 2)
+            if a.quad is not None:
+                pts = np.asarray(a.quad, dtype=np.int32).reshape(-1, 1, 2)
+                cv2.polylines(img, [pts], True, a.color, 2)
+                lx, ly = int(pts[:, 0, 0].min()), int(pts[:, 0, 1].min())
+            else:
+                x, y, w, h = a.box
+                cv2.rectangle(img, (x, y), (x + w, y + h), a.color, 2)
+                lx, ly = x, y
             if a.label:
-                cv2.putText(img, a.label, (x, max(y - 6, 12)), _FONT, 0.5, a.color, 1)
+                cv2.putText(img, a.label, (lx, max(ly - 6, 12)), _FONT, 0.5, a.color, 1)
 
     # Faixa de veredito.
     color = (0, 160, 0) if decision.ok else (0, 0, 255)

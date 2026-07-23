@@ -16,6 +16,11 @@ class Annotation:
     box: tuple[int, int, int, int]  # x, y, w, h em coordenadas do frame inteiro
     color: tuple[int, int, int] = (0, 255, 0)  # BGR
     label: str = ""
+    # Quadrilatero (4, 2) em coords do frame — usado quando a regiao vem de uma
+    # projecao (ex.: ROI da referencia mapeada de volta ao frame) e um retangulo
+    # alinhado aos eixos nao representa bem. Se presente, o display desenha o
+    # poligono em vez de `box` (que vira so o bounding box, ex.: para logs).
+    quad: np.ndarray | None = None
 
 
 @dataclass

@@ -33,6 +33,17 @@ class HMIState:
         self.data.setdefault("reference_dir", {})[camera_id] = str(path)
         self._save()
 
+    def get_camera_source(self, camera_id: str) -> dict | None:
+        """Fonte escolhida pelo operador para uma camera: {'type', 'index'}."""
+        return self.data.get("camera_source", {}).get(camera_id)
+
+    def set_camera_source(self, camera_id: str, src_type: str, index: int) -> None:
+        self.data.setdefault("camera_source", {})[camera_id] = {
+            "type": src_type,
+            "index": int(index),
+        }
+        self._save()
+
     def get_config_path(self) -> str | None:
         """Ultimo modo (caminho do station YAML) escolhido pelo operador."""
         return self.data.get("config_path")

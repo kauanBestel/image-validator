@@ -1,0 +1,13 @@
+{
+  "reference_image": "golden_20260723_134410.png",
+  "rois": [
+    {
+      "id": "haste_1",
+      "x": 620,
+      "y": 236,
+      "w": 45,
+      "h": 69,
+      "threshold": 0.71
+    }
+  ]
+}

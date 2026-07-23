@@ -81,14 +81,37 @@ class RodPresenceModule(InspectionModule):
             else "hastes ausentes: " + ", ".join(sorted(c.roi.id for c in missing))
         )
 
-        annotations = [
-            Annotation(
-                box=(c.roi.x, c.roi.y, c.roi.w, c.roi.h),
-                color=(0, 200, 0) if c.present else (0, 0, 255),
-                label=(c.roi.id if c.present else f"{c.roi.id} AUSENTE"),
-            )
-            for c in result.checks
-        ]
+        # ROIs projetadas de volta ao frame ORIGINAL: o operador ve a imagem
+        # crua da camera (sem o warp do alinhamento, que gera bordas pretas e
+        # "distorce" quando a pose difere da golden). O alinhamento continua
+        # acontecendo internamente para a checagem de presenca.
+        quads = result.roi_quads_in_frame()
+        if quads is None:
+            # Homografia nao invertivel (raro): mantem o frame alinhado.
+            annotations = [
+                Annotation(
+                    box=(c.roi.x, c.roi.y, c.roi.w, c.roi.h),
+                    color=(0, 200, 0) if c.present else (0, 0, 255),
+                    label=(c.roi.id if c.present else f"{c.roi.id} AUSENTE"),
+                )
+                for c in result.checks
+            ]
+            overlay = result.aligned
+        else:
+            annotations = []
+            for c in result.checks:
+                q = quads[c.roi.id]
+                x0, y0 = q.min(axis=0)
+                x1, y1 = q.max(axis=0)
+                annotations.append(
+                    Annotation(
+                        box=(int(x0), int(y0), int(x1 - x0), int(y1 - y0)),
+                        quad=q,
+                        color=(0, 200, 0) if c.present else (0, 0, 255),
+                        label=(c.roi.id if c.present else f"{c.roi.id} AUSENTE"),
+                    )
+                )
+            overlay = None  # desenha sobre o frame original
 
         return ModuleResult(
             module=self.name,
@@ -98,5 +121,5 @@ class RodPresenceModule(InspectionModule):
             expected=f"{total}/{total}",
             reason=reason,
             annotations=annotations,
-            overlay=result.aligned,  # anotacoes estao em coords do frame alinhado
+            overlay=overlay,
         )

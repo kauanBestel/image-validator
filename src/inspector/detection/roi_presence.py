@@ -85,6 +85,8 @@ class DetectionResult:
     aligned_ok: bool
     aligned: Optional[np.ndarray]
     checks: list[ROICheck] = field(default_factory=list)
+    # Homografia frame -> referencia usada no alinhamento (None se falhou).
+    homography: Optional[np.ndarray] = None
 
     @property
     def missing(self) -> list[ROICheck]:
@@ -97,6 +99,31 @@ class DetectionResult:
     @property
     def all_ok(self) -> bool:
         return self.aligned_ok and len(self.missing) == 0
+
+    def roi_quads_in_frame(self) -> Optional[dict[str, np.ndarray]]:
+        """Cantos de cada ROI projetados de volta nas coordenadas do FRAME
+        ORIGINAL (via homografia inversa), id -> array (4, 2).
+
+        Permite desenhar as ROIs sobre a imagem crua da camera em vez de
+        exibir o frame warpado (que ganha bordas pretas e 'distorce' quando a
+        pose difere da golden). None se nao ha homografia ou nao for invertivel.
+        """
+        if self.homography is None:
+            return None
+        try:
+            h_inv = np.linalg.inv(self.homography)
+        except np.linalg.LinAlgError:
+            return None
+        quads: dict[str, np.ndarray] = {}
+        for c in self.checks:
+            r = c.roi
+            pts = np.float32(
+                [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]]
+            ).reshape(-1, 1, 2)
+            quads[r.id] = (
+                cv2.perspectiveTransform(pts, h_inv).reshape(4, 2).astype(int)
+            )
+        return quads
 
 
 # ---------- Persistencia de ROIs (golden + rois.json) ----------
@@ -184,8 +211,9 @@ class ROIPresenceDetector:
 
     # ---------- Alinhamento ----------
 
-    def align(self, frame: np.ndarray) -> Optional[np.ndarray]:
-        """Alinha o frame ao espaco da referencia. None se nao alinhar com confianca."""
+    def align(self, frame: np.ndarray) -> Optional[tuple[np.ndarray, np.ndarray]]:
+        """Alinha o frame ao espaco da referencia. Retorna (frame_alinhado,
+        homografia frame->ref), ou None se nao alinhar com confianca."""
         if self._ref_des is None or len(self._ref_des) < _MIN_DESCRIPTORS:
             return None
 
@@ -214,7 +242,7 @@ class ROIPresenceDetector:
             return None
 
         h, w = self.reference.shape[:2]
-        return cv2.warpPerspective(frame, H, (w, h))
+        return cv2.warpPerspective(frame, H, (w, h)), H
 
     # ---------- Checagem por ROI ----------
 
@@ -235,12 +263,15 @@ class ROIPresenceDetector:
         if not self.is_ready():
             raise RuntimeError("detector sem referencia/ROIs carregadas")
 
-        aligned = self.align(frame)
-        if aligned is None:
+        res = self.align(frame)
+        if res is None:
             return DetectionResult(aligned_ok=False, aligned=None, checks=[])
 
+        aligned, homography = res
         checks = [self._check_roi(aligned, roi) for roi in self.rois]
-        return DetectionResult(aligned_ok=True, aligned=aligned, checks=checks)
+        return DetectionResult(
+            aligned_ok=True, aligned=aligned, checks=checks, homography=homography
+        )
 
     # ---------- Render ----------
 
